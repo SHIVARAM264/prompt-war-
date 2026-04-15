@@ -24,6 +24,20 @@ const resetBtn = document.getElementById('resetBtn');
 const refreshBtn = document.getElementById('refreshBtn');
 const resultsPanel = document.getElementById('resultsPanel');
 const routesList = document.getElementById('routesList');
+const profileNameEl = document.getElementById('sidebarName');
+const profileEmailEl = document.getElementById('sidebarEmail');
+const profilePhoneEl = document.getElementById('sidebarPhone');
+const sidebarAvatar = document.getElementById('sidebarAvatar');
+const historyList = document.getElementById('historyList');
+const editProfileBtn = document.getElementById('editProfileBtn');
+const sidebarWhatsAppBtn = document.getElementById('sidebarWhatsAppBtn');
+const sendWhatsAppBtn = document.getElementById('sendWhatsAppBtn');
+const profileModal = document.getElementById('profileModal');
+const modalName = document.getElementById('modalName');
+const modalPhone = document.getElementById('modalPhone');
+const closeProfileModal = document.getElementById('closeProfileModal');
+const cancelProfileBtn = document.getElementById('cancelProfileBtn');
+const saveProfileBtn = document.getElementById('saveProfileBtn');
 const mapHint = document.getElementById('mapHint');
 const liveAlertBanner = document.getElementById('liveAlertBanner');
 const alertTextEl = document.getElementById('alertText');
@@ -298,6 +312,7 @@ function processOSRMRoutes(osrmRoutes) {
     drawRoutesOnMap();
     updateSidebar();
     showAlerts();
+    saveRouteHistory(buildHistoryEntry());
 
     // Update UI
     step3Num.classList.remove('active');
@@ -349,6 +364,7 @@ function processSimulatedRoutes() {
     drawRoutesOnMap();
     updateSidebar();
     showAlerts();
+    saveRouteHistory(buildHistoryEntry());
 
     step3Num.classList.remove('active');
     step3Num.classList.add('done');
@@ -660,6 +676,152 @@ dismissAlert.addEventListener('click', () => {
 });
 
 // ──────────────────────────────────────────────
+// Profile / History / WhatsApp
+// ──────────────────────────────────────────────
+const historyKey = 'ds_route_history';
+
+function initApp() {
+    const session = getSession();
+    if (session) {
+        updateProfileUI(session);
+        renderHistory();
+    }
+    bindProfileEvents();
+}
+
+function bindProfileEvents() {
+    if (editProfileBtn) editProfileBtn.addEventListener('click', openProfileModal);
+    if (sidebarWhatsAppBtn) sidebarWhatsAppBtn.addEventListener('click', sendWhatsAppNotification);
+    if (sendWhatsAppBtn) sendWhatsAppBtn.addEventListener('click', sendWhatsAppNotification);
+    if (closeProfileModal) closeProfileModal.addEventListener('click', closeProfileModalFn);
+    if (cancelProfileBtn) cancelProfileBtn.addEventListener('click', closeProfileModalFn);
+    if (saveProfileBtn) saveProfileBtn.addEventListener('click', saveProfileChanges);
+    if (profileModal) profileModal.addEventListener('click', (event) => {
+        if (event.target === profileModal) closeProfileModalFn();
+    });
+}
+
+function updateProfileUI(session) {
+    if (!session) return;
+    if (profileNameEl) profileNameEl.textContent = session.name;
+    if (profileEmailEl) profileEmailEl.textContent = session.email;
+    if (profilePhoneEl) profilePhoneEl.textContent = session.phone ? `+91 ${session.phone}` : 'No phone set';
+    if (sidebarAvatar) sidebarAvatar.textContent = session.avatar || session.name.split(' ').map(part => part[0]).join('').toUpperCase().slice(0, 2);
+}
+
+function getRouteHistory() {
+    try {
+        return JSON.parse(localStorage.getItem(historyKey) || '[]');
+    } catch (error) {
+        return [];
+    }
+}
+
+function saveRouteHistory(entry) {
+    if (!entry) return;
+    const history = getRouteHistory();
+    history.unshift(entry);
+    localStorage.setItem(historyKey, JSON.stringify(history.slice(0, 10)));
+    renderHistory();
+}
+
+function renderHistory() {
+    if (!historyList) return;
+    const entries = getRouteHistory();
+    historyList.innerHTML = '';
+    if (entries.length === 0) {
+        historyList.innerHTML = '<div class="history-empty">No previous route analyses yet. Analyze a route to save your history.</div>';
+        return;
+    }
+    entries.forEach(entry => {
+        const item = document.createElement('div');
+        item.className = 'history-entry';
+        item.innerHTML = `
+            <div class="history-summary"><strong>${entry.bestRoute}</strong> · ETA ${entry.eta} min · +${entry.delay} min</div>
+            <div class="history-route">${entry.origin} → ${entry.destination}</div>
+            <div class="history-time">${entry.timestamp}</div>
+        `;
+        historyList.appendChild(item);
+    });
+}
+
+function buildHistoryEntry() {
+    if (!routeData.length) return null;
+    return {
+        id: Date.now(),
+        timestamp: new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        origin: originText.textContent,
+        destination: destText.textContent,
+        bestRoute: routeData[0].name,
+        eta: routeData[0].eta,
+        delay: routeData[0].delay,
+        distance: routeData[0].distance,
+        score: routeData[0].score,
+        reason: routeData[0].reason,
+    };
+}
+
+function sendWhatsAppNotification() {
+    const session = getSession();
+    if (!session) {
+        alert('Please log in first to use WhatsApp sharing.');
+        return;
+    }
+    if (!session.phone) {
+        alert('Add your WhatsApp number in profile settings first.');
+        return;
+    }
+    if (!routeData.length) {
+        alert('Analyze a route first to share your optimal recommendation.');
+        return;
+    }
+
+    const best = routeData[0];
+    const message = `🛡️ DelayShield AI Smart Route Summary\n\n` +
+        `Hi ${session.name.split(' ')[0]}!\n` +
+        `Recommended route: ${best.name}\n` +
+        `ETA: ${best.eta} min\n` +
+        `Delay saved: ${best.delay} min\n` +
+        `Distance: ${best.distance} km\n` +
+        `Reason: ${best.reason}\n\n` +
+        `Origin: ${originText.textContent}\n` +
+        `Destination: ${destText.textContent}\n\n` +
+        `Stay ahead with DelayShield AI.`;
+
+    window.open(`https://api.whatsapp.com/send?phone=91${session.phone}&text=${encodeURIComponent(message)}`, '_blank');
+}
+
+function openProfileModal() {
+    const session = getSession();
+    if (!session || !profileModal) return;
+    modalName.value = session.name || '';
+    modalPhone.value = session.phone || '';
+    profileModal.classList.remove('hidden');
+}
+
+function closeProfileModalFn() {
+    if (profileModal) profileModal.classList.add('hidden');
+}
+
+function saveProfileChanges() {
+    const nameValue = modalName.value.trim();
+    const phoneValue = modalPhone.value.trim();
+    if (!nameValue || nameValue.length < 2) {
+        alert('Please enter a valid name.');
+        return;
+    }
+    const result = updateProfile(nameValue, phoneValue);
+    if (result.success) {
+        updateProfileUI(getSession());
+        closeProfileModalFn();
+        renderHistory();
+        alert('Profile updated successfully.');
+    } else {
+        alert('Unable to update your profile.');
+    }
+}
+
+// ──────────────────────────────────────────────
 // Reset
 // ──────────────────────────────────────────────
 resetBtn.addEventListener('click', resetAll);
@@ -745,3 +907,4 @@ function randInt(min, max) {
 // Boot
 // ──────────────────────────────────────────────
 initMap();
+initApp();
